@@ -13,6 +13,8 @@ use Psr\Cache\CacheItemPoolInterface;
  */
 class CachingHttpClient implements HttpClientInterface
 {
+    private const CREDENTIAL_HEADERS = ['x-bi-api-key', 'authorization'];
+
     /**
      * @param list<string> $endpoints paths after the collection, e.g. `/documents/presets`
      */
@@ -30,8 +32,7 @@ class CachingHttpClient implements HttpClientInterface
             return $this->httpClient->send($url, $method, $header, $data);
         }
 
-        // the headers contain the api key, collections with different keys never share an entry
-        $item = $this->cache->getItem('batteryincluded.' . hash('xxh128', $url . "\n" . implode("\n", $header)));
+        $item = $this->cache->getItem('batteryincluded.' . hash('xxh128', $url . "\n" . implode("\n", $this->credentials($header))));
         if ($item->isHit()) {
             [$raw, $statusCode] = $item->get();
 
@@ -44,6 +45,22 @@ class CachingHttpClient implements HttpClientInterface
         }
 
         return $response;
+    }
+
+    /**
+     * Collections with different api keys never share an entry. The other headers do not change the response, the
+     * user agent of the visitor would create one entry per browser.
+     *
+     * @param array<string> $header
+     *
+     * @return list<string>
+     */
+    private function credentials(array $header): array
+    {
+        $credentials = array_filter($header, static fn (string $line) => in_array(mb_strtolower(mb_trim(explode(':', $line, 2)[0])), self::CREDENTIAL_HEADERS, true));
+        sort($credentials);
+
+        return $credentials;
     }
 
     private function isCacheable(string $url): bool

@@ -15,7 +15,12 @@ use Batteryincluded\BatteryincludedBundle\Scheduler\ExportScheduleProvider;
 use Batteryincluded\BatteryincludedBundle\Sync\DocumentChangeQueue;
 use Batteryincluded\BatteryincludedBundle\Test\InMemoryApi;
 use Batteryincluded\BatteryincludedBundleTests\Fixtures\MockApi;
+use BatteryIncludedSdk\Client\ApiClient;
 use BatteryIncludedSdk\Client\CurlHttpClient;
+use BatteryIncludedSdk\Pdp\PdpService;
+use BatteryIncludedSdk\Pdp\PdpStruct;
+use BatteryIncludedSdk\Portal\PortalClient;
+use BatteryIncludedSdk\Portal\SynonymService;
 use BatteryIncludedSdk\Presets\PresetsService;
 use BatteryIncludedSdk\Shop\BrowseSearchStruct;
 use BatteryIncludedSdk\Shop\BrowseService;
@@ -110,6 +115,88 @@ class BundleTest extends FunctionalTestCase
         $this->expectException(InvalidConfigurationException::class);
 
         $this->container(['collections' => ['default' => ['collection' => 'x', 'api_key' => 'y']]]);
+    }
+
+    public function testSendsTheUserAgentOfTheVisitor(): void
+    {
+        $request = Request::create('https://shop.ch/search?q=laptop', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0 (Test)']);
+        $this->bootKernel()->handle($request);
+
+        self::assertContains('User-Agent: Mozilla/5.0 (Test)', MockApi::$requests[0]['headers']);
+        self::assertContains('X-BI-SDK: ' . ApiClient::getSdkIdentifier(), MockApi::$requests[0]['headers']);
+    }
+
+    public function testSendsTheSdkVersionAsUserAgentIfForwardingIsDisabled(): void
+    {
+        $request = Request::create('https://shop.ch/search?q=laptop', server: ['HTTP_USER_AGENT' => 'Mozilla/5.0 (Test)']);
+        $this->bootKernel(['forward_user_agent' => false])->handle($request);
+
+        self::assertContains('User-Agent: ' . ApiClient::getSdkIdentifier(), MockApi::$requests[0]['headers']);
+    }
+
+    public function testCachedEndpointsAreSharedBetweenVisitors(): void
+    {
+        $kernel = $this->bootKernel();
+        $presets = $kernel->getContainer()->get('test.service_container')->get(PresetsService::class);
+        $stack = $kernel->getContainer()->get('request_stack');
+
+        foreach (['Firefox', 'Chrome'] as $userAgent) {
+            $stack->push(Request::create('/', server: ['HTTP_USER_AGENT' => $userAgent]));
+            $presets->getPresets();
+            $stack->pop();
+        }
+
+        self::assertCount(1, MockApi::$requests);
+    }
+
+    public function testRegistersThePdpServicePerCollection(): void
+    {
+        $registry = $this->container()->get(CollectionRegistry::class);
+
+        $response = $registry->get('ch', PdpService::class)->load(new PdpStruct('1'));
+
+        self::assertSame('Laptop', $response->getDocument()['_PRODUCT']['name']);
+        self::assertStringStartsWith('https://api.test/collections/customer.test-ch/documents/pdp?id=PRODUCT-1', MockApi::$requests[0]['url']);
+    }
+
+    public function testRegistersThePortalApiPerCollection(): void
+    {
+        $container = $this->container(['portal' => ['enabled' => true, 'email' => 'bot@shop.test', 'password' => 'secret', 'base_url' => 'https://portal.test/v1/', 'write_timeout' => 99]]);
+        $registry = $container->get(CollectionRegistry::class);
+
+        $synonyms = $container->get(SynonymService::class)->getSynonyms()->getDtos();
+        $registry->get('ch', SynonymService::class)->saveSynonym('tv', ['television']);
+
+        self::assertSame('tv', $synonyms[0]->getRoot());
+        self::assertSame('customer.test-ch', $registry->get('ch', PortalClient::class)->getCollection());
+
+        [$login, $read, $write] = MockApi::$requests;
+        self::assertSame('https://portal.test/v1/auth/login', $login['url']);
+        self::assertSame('https://portal.test/v1/collections/customer.test/synonyms', $read['url']);
+        self::assertContains('Authorization: Bearer portal-token', $read['headers']);
+        self::assertStringStartsWith('https://portal.test/v1/collections/customer.test-ch/synonyms', $write['url']);
+        self::assertContains('Authorization: Bearer portal-token', $write['headers'], 'the collections share the login');
+        self::assertSame(99.0, $write['timeout']);
+        self::assertCount(3, MockApi::$requests);
+    }
+
+    public function testThePortalApiIsNotRegisteredByDefault(): void
+    {
+        $container = $this->container();
+
+        self::assertFalse($container->has(PortalClient::class));
+        self::assertFalse($container->has(SynonymService::class));
+    }
+
+    public function testThePortalApiUsesTheInMemoryApiWithoutALogin(): void
+    {
+        $container = $this->container(['in_memory_api' => true, 'portal' => ['enabled' => true, 'email' => 'bot@shop.test', 'password' => 'secret']]);
+        $api = $container->get(InMemoryApi::class);
+        $api->queueResponse(200, [['id' => 'tv', 'root' => 'tv', 'synonyms' => ['television']]]);
+
+        self::assertCount(1, $container->get(SynonymService::class)->getSynonyms()->getDtos());
+        self::assertCount(1, $api->getRequests());
+        self::assertSame([], MockApi::$requests);
     }
 
     public function testWritesUseTheWriteTimeout(): void

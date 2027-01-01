@@ -15,6 +15,7 @@ use Symfony\Contracts\Service\ResetInterface;
  *
  * - import (incl. full import and transactions), update and delete change the documents
  * - browse and suggest find the documents by query (substring), `f[type]`, `f[id]` and other exact filters
+ * - pdp delivers the document of `id` (status 404 if it is unknown) without AI texts, variants and recommendations
  * - recommendations, highlights and presets answer empty
  *
  * It is no replacement of the api: no relevance, no facets, no translations by the gateway, the documents are returned
@@ -62,6 +63,7 @@ class InMemoryApi implements HttpClientInterface, ResetInterface
             '/documents/delete' => $this->delete($collection, $data),
             '/documents/browse' => $this->browse($collection, $query),
             '/documents/suggest' => $this->suggest($collection, $query),
+            '/documents/pdp' => $this->pdp($collection, $query),
             '/documents/recommendations', '/documents/presets' => self::json([]),
             '/documents/highlights' => self::json(['searches' => [], 'querySuggestions' => []]),
             default => self::json(['message' => 'Unknown endpoint ' . $endpoint], 404),
@@ -205,6 +207,30 @@ class InMemoryApi implements HttpClientInterface, ResetInterface
             ['kind' => 'query-completion', 'hits' => []],
             ['kind' => 'document', 'found' => count($matches), 'hits' => array_map(static fn (array $document) => ['highlighted' => $document], array_slice($matches, 0, 10))],
         ]);
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    private function pdp(string $collection, array $query): Response
+    {
+        $id = $query['id'] ?? null;
+        $document = is_string($id) ? $this->documents[$collection][$id] ?? null : null;
+        if ($document === null) {
+            return self::json(['message' => 'Document not found'], 404);
+        }
+
+        // blocks which are not requested are missing in the response, without `include` all of them are delivered
+        $include = isset($query['include']) ? explode(',', (string) $query['include']) : ['variants', 'recommendations'];
+        $body = ['document' => $document, 'ai' => ['catcher' => null, 'pick' => null]];
+        if (in_array('variants', $include, true)) {
+            $body['variants'] = ['items' => []];
+        }
+        if (in_array('recommendations', $include, true)) {
+            $body['recommendations'] = ['related' => [], 'also' => [], 'together' => []];
+        }
+
+        return self::json($body);
     }
 
     /**

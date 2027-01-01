@@ -188,7 +188,8 @@ See [Messenger](single-documents#messenger).
 
 | Service | Use it to |
 |---|---|
-| SDK services (`BrowseService`, `SyncService`, …) | Talk to the default collection, `$<name><Service>` for further collections |
+| SDK services (`BrowseService`, `SyncService`, `PdpService`, …) | Talk to the default collection, `$<name><Service>` for further collections |
+| Portal services (`SchemaService`, `SynonymService`, …, `PortalClient`) | With `batteryincluded.portal` only, see [Portal API](portal-api) |
 | `Collection\CollectionRegistry` | Get the SDK services, configuration and providers of a collection by name |
 | `Sync\DocumentSynchronizer` | Sync and delete documents now |
 | `Sync\DocumentChangeQueue` | Sync and delete documents at the end of the request |

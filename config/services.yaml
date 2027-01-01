@@ -26,8 +26,11 @@ services:
 
     BatteryIncludedSdk\:
         resource : '%batteryincluded.sdk_dir%'
-        # functions only, loaded by the composer autoloader
-        exclude: '%batteryincluded.sdk_dir%/Polyfill'
+        exclude:
+            # functions only, loaded by the composer autoloader
+            - '%batteryincluded.sdk_dir%/Polyfill'
+            # registered per collection with batteryincluded.portal, see BatteryincludedBundle::registerCollections()
+            - '%batteryincluded.sdk_dir%/Portal'
 
     Batteryincluded\BatteryincludedBundle\Profiler\ApiDataCollector:
         tags:

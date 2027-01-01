@@ -48,11 +48,51 @@ class MockApi
                     ['field_name' => '_PRODUCT_i18n.de.properties.Color', 'field_label' => 'Farbe', 'type' => 'select', 'counts' => [['value' => 'Rot', 'count' => 1]]],
                 ],
             ])),
+            str_ends_with($path, '/documents/pdp') => self::pdp((string) ($query['id'] ?? ''), $query),
+            // portal api
+            str_ends_with($path, '/auth/login') => new MockResponse('{"token":"portal-token"}'),
+            str_ends_with($path, '/synonyms') => new MockResponse('[{"id":"tv","root":"tv","synonyms":["television"]}]'),
             str_ends_with($path, '/documents/presets') => new MockResponse('[{"id":"sale","name":"Sale"}]'),
             str_ends_with($path, '/documents/suggest') => new MockResponse((string) json_encode(self::SUGGEST)),
             str_ends_with($path, '/documents/delete') => new MockResponse('{"num_deleted":1}'),
             default => new MockResponse('{"message":"not found"}', ['http_code' => 404]),
         };
+    }
+
+    /**
+     * The gateway delivers the translations of the requested locale and the availability of the requested scope flat.
+     *
+     * @param array<string, mixed> $query
+     */
+    private static function pdp(string $id, array $query): MockResponse
+    {
+        if (str_starts_with($id, 'PRODUCT-404')) {
+            return new MockResponse('{"message":"Document not found"}', ['http_code' => 404]);
+        }
+
+        $document = self::document('?' . http_build_query(['f' => ['id' => [$id]]]));
+        if ($document['type'] !== 'PRODUCT') {
+            return new MockResponse((string) json_encode(['document' => $document, 'ai' => ['catcher' => null, 'pick' => null], 'variants' => ['items' => []], 'recommendations' => ['related' => [], 'also' => [], 'together' => []]]));
+        }
+
+        $document['_PRODUCT']['properties'] = [['Color' => 'Red']];
+        $include = isset($query['include']) ? explode(',', (string) $query['include']) : ['variants', 'recommendations'];
+        $body = ['document' => $document, 'ai' => ['catcher' => 'Light enough for every bag', 'pick' => ['name' => 'bestseller', 'category' => 'Notebooks']]];
+        if (in_array('variants', $include, true)) {
+            $body['variants'] = ['items' => [
+                ['id' => $id, 'active' => true, 'label' => '16 GB', 'document' => $document],
+                ['id' => 'PRODUCT-2', 'active' => false, 'label' => '32 GB', 'document' => ['id' => 'PRODUCT-2', 'type' => 'PRODUCT', '_PRODUCT' => ['name' => 'Laptop 32', 'price' => 1299]]],
+            ]];
+        }
+        if (in_array('recommendations', $include, true)) {
+            $body['recommendations'] = [
+                'related' => [],
+                'also' => [],
+                'together' => [['score' => 12, 'document' => ['id' => 'PRODUCT-9', 'type' => 'PRODUCT', '_PRODUCT' => ['name' => 'Sleeve', 'price' => 29], '_PRODUCT_i18n' => ['name' => 'Laptop sleeve']]]],
+            ];
+        }
+
+        return new MockResponse((string) json_encode($body));
     }
 
     // suggested documents contain only the fields selected under Suggest in the portal, ordered by relevance

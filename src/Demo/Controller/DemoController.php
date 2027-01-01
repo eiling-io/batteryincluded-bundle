@@ -8,6 +8,8 @@ use Batteryincluded\BatteryincludedBundle\Demo\DemoShop;
 use Batteryincluded\BatteryincludedBundle\Suggest\Suggester;
 use BatteryIncludedSdk\Availability\AvailabilityResolver;
 use BatteryIncludedSdk\I18n\I18nResolver;
+use BatteryIncludedSdk\Pdp\PdpService;
+use BatteryIncludedSdk\Pdp\PdpStruct;
 use BatteryIncludedSdk\Shop\BrowseSearchStruct;
 use BatteryIncludedSdk\Shop\BrowseService;
 use BatteryIncludedSdk\Suggest\SuggestSearchStruct;
@@ -28,6 +30,7 @@ class DemoController
         private readonly SuggestService $suggestService,
         private readonly Environment $twig,
         private readonly Suggester $suggester,
+        private readonly PdpService $pdpService,
     ) {
     }
 
@@ -110,44 +113,43 @@ class DemoController
         $country = $this->demo->getCountry();
         $id = mb_trim($id);
 
-        // the browse endpoint delivers a single document with a filter on its id
-        $searchStruct = new BrowseSearchStruct();
-        $searchStruct->addFilter('id', $id);
-        $searchStruct->setPerPage(1);
-        $searchStruct->setLocale($this->demo->getLocale());
-        $searchStruct->setAvailability($this->demo->getAvailability());
+        // one request delivers the document, the ai texts, the variants and the recommendations
+        [$type, $identifier] = preg_match('/^([A-Za-z0-9_]+)-(.+)$/', $id, $matches) === 1 ? [$matches[1], $matches[2]] : ['PRODUCT', $id];
+        $struct = (new PdpStruct($identifier, $type))
+            ->setLocale($this->demo->getLocale())
+            ->setAvailability($this->demo->getAvailability());
 
         $result = null;
         $error = null;
         try {
-            $result = $this->browseService->browse($searchStruct);
+            $result = $this->pdpService->load($struct);
+            // an unknown id answers with status 404 and renders the "not found" page
+            if (!$result->isSuccessful() && $result->getStatusCode() !== 404) {
+                $error = sprintf('Status %d: %s', $result->getStatusCode(), mb_substr((string) $result->getErrorMessage(), 0, 500));
+            }
         } catch (\Throwable $exception) {
             $error = $exception->getMessage();
         }
 
-        $rawHit = $result?->getRawHits()[0] ?? null;
-        $document = $result?->getHits()[0]['document'] ?? null;
+        $rawDocument = $result?->getRawDocument() ?: null;
+        $document = $result?->getDocument() ?: null;
         $type = (string) ($document['type'] ?? '');
         $payloadKey = '_' . $type;
         $data = $document[$payloadKey] ?? [];
 
         // fields delivered by the gateway in `_<TYPE>_i18n` for the requested locale, all others are the default values
-        $translations = $rawHit['document'][I18nResolver::getKey($type)] ?? [];
+        $translations = $rawDocument[I18nResolver::getKey($type)] ?? [];
         $translatedFields = is_array($translations) ? array_keys(I18nResolver::resolveDocument([$payloadKey => [], I18nResolver::getKey($type) => $translations], $lang)[$payloadKey]) : [];
 
         // fields delivered in `_<TYPE>_availability` for the requested country, they overwrite translations and default values
-        $availabilities = $rawHit['document'][AvailabilityResolver::getKey($type)] ?? [];
+        $availabilities = $rawDocument[AvailabilityResolver::getKey($type)] ?? [];
         $availabilityFields = is_array($availabilities) ? array_keys(AvailabilityResolver::resolveDocument([$payloadKey => [], AvailabilityResolver::getKey($type) => $availabilities], $country)[$payloadKey]) : [];
 
         // categories link to the search, filtered with the translated categories if the document has some
         $categoryField = in_array('categories', $translatedFields, true) ? I18nResolver::getKey('PRODUCT') . '.categories' : '_PRODUCT.categories';
         $properties = array_merge(...array_values(array_filter((array) ($data['properties'] ?? []), 'is_array')) ?: [[]]);
 
-        // labels of the properties are translated in the backend and delivered with the facets
-        $facetLabels = [];
-        foreach ($result?->getFacets() ?? [] as $facet) {
-            $facetLabels[$facet->getFieldName()] = $facet->getFieldLabel();
-        }
+        $facetLabels = $properties === [] ? [] : $this->facetLabels($struct->getDocumentId());
         $propertyLabels = [];
         foreach (array_keys($properties) as $name) {
             $propertyLabels[$name] = $facetLabels[I18nResolver::getKey('PRODUCT') . '.properties.' . $name] ?? $facetLabels['_PRODUCT.properties.' . $name] ?? $name;
@@ -174,11 +176,15 @@ class DemoController
             'demo' => $this->demo,
             'id' => $id,
             'query' => '',
-            'searchStruct' => $searchStruct,
+            'struct' => $struct,
             'result' => $result,
             'error' => $error,
-            'rawHit' => $rawHit,
+            'rawDocument' => $rawDocument,
             'document' => $document,
+            'catcher' => $result?->getCatcher(),
+            'pick' => $result?->getPick(),
+            'variants' => $result?->getVariants() ?? [],
+            'recommendations' => array_filter($result?->getRecommendations() ?? []),
             'type' => $type,
             'data' => $data,
             'fields' => $fields,
@@ -194,6 +200,32 @@ class DemoController
         ]);
 
         return $this->demo->applyCookies(new Response($html));
+    }
+
+    /**
+     * Labels of the properties are translated in the backend and delivered with the facets of a search only, the pdp
+     * endpoint has no labels.
+     *
+     * @return array<string, string> field => label
+     */
+    private function facetLabels(string $id): array
+    {
+        $searchStruct = new BrowseSearchStruct();
+        $searchStruct->addFilter('id', $id);
+        $searchStruct->setPerPage(1);
+        $searchStruct->setLocale($this->demo->getLocale());
+        $searchStruct->setAvailability($this->demo->getAvailability());
+
+        $labels = [];
+        try {
+            foreach ($this->browseService->browse($searchStruct)->getFacets() as $facet) {
+                $labels[$facet->getFieldName()] = $facet->getFieldLabel();
+            }
+        } catch (\Throwable) {
+            // the names of the properties are shown instead
+        }
+
+        return $labels;
     }
 
     private const SUGGEST_ICONS = ['BLOG' => 'bi-journal-text', 'CONTENT' => 'bi-file-earmark-text'];

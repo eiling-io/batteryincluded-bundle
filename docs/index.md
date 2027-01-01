@@ -51,8 +51,9 @@ bin/console bi:diff               # compare providers and collection
 | [Single documents](single-documents) | `bi:sync`, `bi:delete`, `DocumentSynchronizer`, Messenger |
 | [Doctrine](doctrine) | `#[BatteryIncludedDocument]`: sync entities after flush |
 | [Events & extension points](events) | All events, interfaces, attributes, messages and services |
-| [Search in controllers](search) | `BrowseSearchStruct` arguments, `#[MapSearchStruct]`, availability |
-| [Suggestions & Twig](frontend) | Suggest endpoint, Stimulus controller, document urls, `bi_search()` and more Twig functions |
+| [Search in controllers](search) | `BrowseSearchStruct` arguments, `#[MapSearchStruct]`, availability, product detail page |
+| [Suggestions & Twig](frontend) | Suggest endpoint, Stimulus controller, document urls, `bi_search()`, `bi_pdp()` and more Twig functions |
+| [Portal API](portal-api) | Experimental: configure a collection by code, login and token of the portal user |
 | [Console commands](console) | Reference of all `bi:*` commands, `bi:diff` |
 | [Testing your application](testing) | In-memory API and assertions for your tests |
 | [Profiler & logging](profiler) | Web profiler panel, timeline, log channel |

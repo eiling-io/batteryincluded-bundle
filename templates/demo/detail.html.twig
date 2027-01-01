@@ -69,6 +69,15 @@
                                 <div class="small text-uppercase text-body-secondary fw-semibold">{{ data.manufacture }}</div>
                             {% endif %}
                             <h1 class="h3 mt-1">{{ data.name ?? '' }}</h1>
+                            {% if pick is not null %}
+                                <div class="mb-2">
+                                    <span class="badge text-bg-warning text-uppercase">{{ pick.name }}</span>
+                                    {% if pick.category is not null %}<span class="small text-body-secondary">{{ pick.category }}</span>{% endif %}
+                                </div>
+                            {% endif %}
+                            {% if catcher is not null %}
+                                <p class="lead">{{ catcher }}</p>
+                            {% endif %}
                             {% if data.rating is defined and data.rating is not null %}
                                 <div class="mb-3">{{ demo.stars(data.rating)|raw }} <span class="text-body-secondary">{{ demo.formatNumber(data.rating) }}</span></div>
                             {% endif %}
@@ -89,6 +98,20 @@
                                     </a>
                                 {% endif %}
                             </div>
+                            {% if variants|length > 1 %}
+                                <h2 class="h6">{{ demo.t('variants') }}</h2>
+                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                    {% for variant in variants %}
+                                        {% set variantId = variant.id ?? variant.document.id ?? '' %}
+                                        {% set variantLabel = (variant.label ?? '') is not empty ? variant.label : variantId %}
+                                        {% if variant.active ?? false %}
+                                            <span class="btn btn-sm btn-primary disabled" aria-current="true">{{ variantLabel }}</span>
+                                        {% else %}
+                                            <a class="btn btn-sm btn-outline-secondary" href="{{ demo.detailUrl(variantId) }}">{{ variantLabel }}</a>
+                                        {% endif %}
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
                             <p>{{ data.description ?? '' }}</p>
                             <dl class="row small mb-3">
                                 {% for field, label in {ordernumber: 'item_number', manufactureNumber: 'manufacture_number', ean: 'ean'} %}
@@ -124,6 +147,32 @@
                 </div>
             </div>
         </article>
+
+        {% for group, entries in recommendations %}
+            <section class="mb-4">
+                <h2 class="h5">{{ demo.t('recommendations_' ~ group) }}</h2>
+                <div class="row row-cols-2 row-cols-md-4 row-cols-xl-6 g-3">
+                    {% for entry in entries %}
+                        {% set recommended = entry.document ?? {} %}
+                        {% set recommendedData = recommended['_' ~ (recommended.type ?? 'PRODUCT')] ?? {} %}
+                        {% set recommendedImage = recommendedData.imageUrl ?? recommendedData.previewImage ?? '' %}
+                        <div class="col">
+                            <a class="card h-100 product text-decoration-none" href="{{ demo.detailUrl(recommended.id ?? '') }}">
+                                {% if recommendedImage != '' %}
+                                    <img class="card-img-top object-fit-contain p-2" src="{{ recommendedImage }}" alt="" loading="lazy" height="120">
+                                {% endif %}
+                                <div class="card-body">
+                                    <div class="small line-clamp">{{ recommendedData.name ?? recommendedData.title ?? recommended.id ?? '' }}</div>
+                                    {% if recommendedData.price is defined and recommendedData.price is not null %}
+                                        <div class="fw-semibold">{{ demo.formatPrice(recommendedData.price) }}</div>
+                                    {% endif %}
+                                </div>
+                            </a>
+                        </div>
+                    {% endfor %}
+                </div>
+            </section>
+        {% endfor %}
 
         <section class="card mb-4">
             <div class="card-body">
@@ -175,24 +224,25 @@
                 <div class="col-md-6">
                     <h3 class="h6">{{ demo.t('api_request') }}</h3>
                     <pre><code>{{ demo.json({
-                        filters: searchStruct.filters,
-                        perPage: searchStruct.perPage,
-                        locale: searchStruct.locale,
-                        availability: searchStruct.availability,
+                        id: struct.documentId,
+                        include: struct.include,
+                        locale: struct.locale,
+                        availability: struct.availability,
+                        filters: struct.filters,
                     }) }}</code></pre>
                 </div>
                 <div class="col-md-6">
                     <h3 class="h6">{{ demo.t('api_response') }}</h3>
-                    <pre><code>{{ demo.json(result.body|filter((v, k) => k not in ['hits', 'facet_counts'])) }}</code></pre>
+                    <pre><code>{{ demo.json((result.body is iterable ? result.body : {})|filter((v, k) => k not in ['document', 'variants', 'recommendations'])) }}</code></pre>
                 </div>
-                {% if rawHit is not null %}
+                {% if rawDocument is not null %}
                     <div class="col-md-6">
                         <h3 class="h6">{{ demo.t('raw_hit_detail') }}</h3>
-                        <pre><code>{{ demo.json(rawHit) }}</code></pre>
+                        <pre><code>{{ demo.json(rawDocument) }}</code></pre>
                     </div>
                     <div class="col-md-6">
-                        <h3 class="h6">{{ demo.t('resolved_hit_detail', result.locale, result.availability ?? '') }}</h3>
-                        <pre><code>{{ demo.json(result.hits[0]) }}</code></pre>
+                        <h3 class="h6">{{ demo.t('resolved_hit_detail', result.locale ?? '', result.availability ?? '') }}</h3>
+                        <pre><code>{{ demo.json(document) }}</code></pre>
                     </div>
                 {% endif %}
             </div>

@@ -16,7 +16,7 @@
 ## 1. Install and enable
 
 ```bash
-composer require batteryincluded/batteryincluded-bundle
+composer require "batteryincluded/batteryincluded-bundle:^1.0@RC" "batteryincluded/batteryincluded-php-sdk:^1.0@RC"
 ```
 
 The Flex recipe (contrib, confirm it or set `extra.symfony.allow-contrib`) registers the bundle and adds the empty
@@ -161,9 +161,15 @@ link the suggested documents to your routes (`$id` = `PRODUCT-5`). Suggested doc
 selected under Suggest in the backend: select `id`, the title and optionally `imageUrl`, `price`, `teaser`.
 
 Twig (with TwigBundle): `bi_search(query, {type, filters, sort, per_page})`, `bi_recommendations('PRODUCT-5', 'together')`,
-`bi_highlights()`, `bi_document_url(document)`, filter `|bi_highlight`. Search and recommendations return the documents
-with translations and availability of the request merged into `_<TYPE>`, highlights are translated. Failed calls return
-an empty result and are logged (thrown in debug).
+`bi_pdp('PRODUCT-5', {include: ['variants']})`, `bi_highlights()`, `bi_document_url(document)`, filter `|bi_highlight`.
+Search, recommendations and pdp return the documents with translations and availability of the request merged into
+`_<TYPE>`, highlights are translated. Failed calls return an empty result and are logged (thrown in debug).
+
+Product detail page: inject `BatteryIncludedSdk\Pdp\PdpService` and call `load((new PdpStruct('5'))->setLocale(...)
+->setAvailability(...))`. One request returns `getDocument()` (`[]` for an unknown id, status 404), the AI texts
+`getCatcher()` and `getPick()` (null until BatteryIncluded activates them), `getVariants()` and `getRecommendations()`.
+`setInclude([PdpStruct::INCLUDE_VARIANTS])` skips the slower recommendations. `bi_pdp()` returns the same as array
+`{found, document, catcher, pick, variants, recommendations}`.
 
 Prices per country: configure the availability scope, it is stored in the request attribute `_batteryincluded_availability`:
 
@@ -190,6 +196,9 @@ framework:
                 timeout: 10
                 retry_failed: { max_retries: 2 }
 ```
+
+In a web request the api calls carry the `User-Agent` of the visitor for the analytics of BatteryIncluded (commands and
+workers send the SDK version), disable it with `forward_user_agent: false`. The cache key contains url and API key only.
 
 Failed and slow calls are logged to the `batteryincluded` channel. Schedule a full import (e.g. nightly) as safety
 net next to the incremental sync, with cron (`bin/console bi:export --force --report=var/log/export.json`) or the
@@ -226,6 +235,24 @@ when@test:
 Use `Batteryincluded\BatteryincludedBundle\Test\BatteryIncludedAssertionsTrait` in a `KernelTestCase`/`WebTestCase`:
 `addBatteryIncludedDocuments([...])` as fixtures, `assertBatteryIncludedDocumentExists('PRODUCT-5')`,
 `assertBatteryIncludedDocumentCount(3, 'PRODUCT')`, `assertBatteryIncludedRequest('POST', '/documents/import')`.
+
+## Portal API (experimental)
+
+Configure a collection by code (schema, filters, synonyms, redirects, ...). Not covered by semantic versioning. Needs a
+portal user with a password (`BATTERYINCLUDED_PORTAL_EMAIL`, `BATTERYINCLUDED_PORTAL_PASSWORD`), use it in commands and
+deployments only:
+
+```yaml
+batteryincluded:
+    portal:
+        enabled: true
+```
+
+Inject the services of `BatteryIncludedSdk\Portal\` (`SchemaService`, `ConfigService`, `SynonymService`,
+`ExtensionService`, `OverruleService`, `ApiKeyService`, `CustomerService`, `PortalClient`), `$<name>SchemaService` for
+further collections. Do not call `login()`: the bundle logs in, keeps the token in `portal.token_cache` (`cache.app`)
+and logs in again on status 401. The calls are not shown in the profiler. With `in_memory_api` they answer with status
+404 without a login, queue the expected responses with `InMemoryApi::queueResponse()`.
 
 ## 8. Verification checklist
 

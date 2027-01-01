@@ -700,6 +700,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         base_url?: scalar|Param|null, // Defaults to the base url of the default client // Default: null
  *     }>,
  *     http_client?: scalar|Param|null, // Service id of a Symfony http client (e.g. "http_client" or a scoped client with retries), null uses curl // Default: null
+ *     forward_user_agent?: bool|Param, // Sends the User-Agent of the visitor with the api calls of a request, BatteryIncluded evaluates it in its analytics. false always sends the SDK and PHP version. // Default: true
  *     in_memory_api?: bool|Param, // Replaces the api with the InMemoryApi, for the tests of your application (when@test), see BatteryIncludedAssertionsTrait // Default: false
  *     write_timeout?: float|Param, // Seconds, idle timeout of the import, update and delete calls with the Symfony http client. The commit of a full import takes longer than a search, searches keep the timeout of the client. // Default: 300
  *     curl?: array{ // Timeouts of curl, without http_client. Imports, updates and deletes have no limit, the commit of a full import waits for indexing.
@@ -711,6 +712,14 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         pool?: scalar|Param|null, // Default: "cache.app"
  *         ttl?: int|Param, // Seconds // Default: 300
  *         endpoints?: list<scalar|Param|null>,
+ *     },
+ *     portal?: bool|array{ // Experimental: portal api (schema, filters, synonyms, redirects, ...) with the login of a portal user. Registers the PortalClient and the services of BatteryIncludedSdk\Portal per collection.
+ *         enabled?: bool|Param, // Default: false
+ *         email?: scalar|Param|null, // Default: "%env(resolve:BATTERYINCLUDED_PORTAL_EMAIL)%"
+ *         password?: scalar|Param|null, // Default: "%env(resolve:BATTERYINCLUDED_PORTAL_PASSWORD)%"
+ *         base_url?: scalar|Param|null, // Default: "https://api.batteryincluded.io/portal/v1/"
+ *         write_timeout?: float|Param, // Seconds for a change. A schema update indexes all documents again and can take more than a minute. // Default: 120
+ *         token_cache?: scalar|Param|null, // Cache pool which keeps the token of the portal user (valid for 8 hours), null logs in once per process // Default: "cache.app"
  *     },
  *     logging?: bool|array{ // Logs failed and slow api calls to the "batteryincluded" channel
  *         enabled?: bool|Param, // Default: true

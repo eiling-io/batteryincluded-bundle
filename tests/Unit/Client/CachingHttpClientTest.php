@@ -50,6 +50,17 @@ class CachingHttpClientTest extends TestCase
         self::assertSame('b', $response->getRawResponse());
     }
 
+    public function testSharesEntriesBetweenVisitors(): void
+    {
+        $this->inner->queue(new Response('a', 200), new Response('b', 200));
+
+        $this->client->send(self::PRESETS, 'GET', ['X-BI-API-KEY: a', 'User-Agent: Firefox'], '');
+        $response = $this->client->send(self::PRESETS, 'GET', ['User-Agent: Chrome', 'X-BI-API-KEY: a'], '');
+
+        self::assertCount(1, $this->inner->requests);
+        self::assertSame('a', $response->getRawResponse());
+    }
+
     public function testDoesNotCacheErrors(): void
     {
         $this->inner->queue(new Response('error', 500), new Response('ok', 200));

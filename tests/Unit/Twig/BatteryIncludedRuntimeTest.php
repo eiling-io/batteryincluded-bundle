@@ -95,6 +95,51 @@ class BatteryIncludedRuntimeTest extends TestCase
         self::assertSame(['locale' => 'en', 'availability' => 'ch'], $query['v']);
     }
 
+    public function testPdp(): void
+    {
+        $this->http->queue(new Response((string) json_encode([
+            'document' => ['id' => 'PRODUCT-1', 'type' => 'PRODUCT', '_PRODUCT' => ['name' => 'Default', 'price' => 10], '_PRODUCT_i18n' => ['name' => 'English'], '_PRODUCT_availability' => ['price' => 12]],
+            'ai' => ['catcher' => 'Buy me', 'pick' => ['name' => 'tip', 'category' => 'Notebooks']],
+            'variants' => ['items' => [['id' => 'PRODUCT-1', 'active' => true, 'label' => 'Red', 'document' => ['id' => 'PRODUCT-1']]]],
+        ]), 200));
+        $request = new Request();
+        $request->setLocale('en');
+        $request->attributes->set(SearchStructValueResolver::AVAILABILITY_ATTRIBUTE, 'ch');
+
+        $pdp = $this->runtime($request)->pdp('1', ['include' => ['variants'], 'filters' => ['_PRODUCT.stores' => 'store-1'], 'collection' => 'ch']);
+
+        self::assertTrue($pdp['found']);
+        self::assertSame(['name' => 'English', 'price' => 12], $pdp['document']['_PRODUCT']);
+        self::assertSame('Buy me', $pdp['catcher']);
+        self::assertSame(['name' => 'tip', 'category' => 'Notebooks'], $pdp['pick']);
+        self::assertSame('Red', $pdp['variants'][0]['label']);
+        self::assertSame(['related' => [], 'also' => [], 'together' => []], $pdp['recommendations']);
+
+        self::assertStringContainsString('/customer.test-ch/documents/pdp?', $this->http->requests[0]['url']);
+        parse_str((string) parse_url($this->http->requests[0]['url'], PHP_URL_QUERY), $query);
+        self::assertSame('PRODUCT-1', $query['id']);
+        self::assertSame('variants', $query['include']);
+        self::assertSame(['locale' => 'en', 'availability' => 'ch'], $query['v']);
+        self::assertSame(['_PRODUCT.stores' => ['store-1']], $query['f']);
+    }
+
+    public function testPdpOfAnUnknownDocumentIsEmpty(): void
+    {
+        $this->http->queue(new Response('{"message":"Document not found"}', 404), new Response('{"message":"broken"}', 500));
+        $logger = new TestLogger();
+        $runtime = $this->runtime(logger: $logger);
+
+        $pdp = $runtime->pdp('BLOG-9');
+        self::assertFalse($pdp['found']);
+        self::assertSame([], $pdp['document']);
+        self::assertSame([], $logger->records, 'an unknown id is no error');
+        self::assertStringContainsString('id=BLOG-9', $this->http->requests[0]['url']);
+        self::assertStringNotContainsString('include=', $this->http->requests[0]['url']);
+
+        self::assertFalse($runtime->pdp('PRODUCT-1')['found']);
+        self::assertCount(1, $logger->records);
+    }
+
     public function testHighlights(): void
     {
         $this->http->queue(new Response('{"searches":["laptop"],"querySuggestions":["Which laptop?"]}', 200));

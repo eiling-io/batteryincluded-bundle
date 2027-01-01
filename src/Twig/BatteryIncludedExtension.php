@@ -20,6 +20,7 @@ class BatteryIncludedExtension extends AbstractExtension
         return [
             new TwigFunction('bi_search', [BatteryIncludedRuntime::class, 'search']),
             new TwigFunction('bi_recommendations', [BatteryIncludedRuntime::class, 'recommendations']),
+            new TwigFunction('bi_pdp', [BatteryIncludedRuntime::class, 'pdp']),
             new TwigFunction('bi_highlights', [BatteryIncludedRuntime::class, 'highlights']),
             new TwigFunction('bi_document_url', [BatteryIncludedRuntime::class, 'documentUrl']),
         ];

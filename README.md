@@ -8,8 +8,11 @@ extension points, search, console commands and the profiler.
 ## Installation
 
 ```bash
-composer require batteryincluded/batteryincluded-bundle
+composer require "batteryincluded/batteryincluded-bundle:^1.0@RC" "batteryincluded/batteryincluded-php-sdk:^1.0@RC"
 ```
+
+Version 1.0 of the bundle and the SDK are release candidates. Composer ignores the stability of indirect
+dependencies, so the SDK is named as well, unless the `minimum-stability` of your project is `RC` or lower.
 
 The Flex recipe registers the bundle, adds `BATTERYINCLUDED_COLLECTION` and `BATTERYINCLUDED_API_KEY` (empty) to `.env`
 and the in-memory api to the test environment. Put the values into `.env.local` and check them with
@@ -106,6 +109,11 @@ framework:
 
 `cache.enabled` caches successful GET responses of the listed endpoints in the pool for `ttl` seconds. Searches and
 suggestions are never cached unless you add their endpoint.
+
+### User agent
+
+In a web request the calls carry the `User-Agent` of the visitor, BatteryIncluded evaluates it in its analytics.
+Commands and workers send the SDK and PHP version, `forward_user_agent: false` always does.
 
 ### Logging
 
@@ -296,9 +304,21 @@ batteryincluded_suggest:
 ```
 
 The suggestions are grouped by document type (`batteryincluded.suggest` sets limits and order), a service implementing
-`DocumentUrlResolverInterface` links them to your routes. In templates `bi_search()`, `bi_recommendations()`,
-`bi_highlights()`, `bi_document_url()` and the filter `|bi_highlight` call the api directly, see
-[Suggestions & Twig](https://bundle.batteryincluded.eiling.io/frontend).
+`DocumentUrlResolverInterface` links them to your routes. In templates `bi_search()`, `bi_pdp()`,
+`bi_recommendations()`, `bi_highlights()`, `bi_document_url()` and the filter `|bi_highlight` call the api directly,
+see [Suggestions & Twig](https://bundle.batteryincluded.eiling.io/frontend).
+
+## Product detail page
+
+`PdpService` (`bi_pdp()` in Twig) loads the document, the AI texts, the variants of the product group and the
+recommendations with one request, see
+[Product detail page](https://bundle.batteryincluded.eiling.io/search#product-detail-page).
+
+## Portal API
+
+Experimental: with `batteryincluded.portal` the services of `BatteryIncludedSdk\Portal\` configure a collection by
+code (schema, filters, synonyms, redirects, ...). The bundle logs in with the portal user and keeps the token, see
+[Portal API](https://bundle.batteryincluded.eiling.io/portal-api).
 
 ## Console
 

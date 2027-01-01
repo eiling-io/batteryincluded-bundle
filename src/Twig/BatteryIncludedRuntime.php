@@ -7,8 +7,11 @@ namespace Batteryincluded\BatteryincludedBundle\Twig;
 use Batteryincluded\BatteryincludedBundle\BatteryincludedBundle;
 use Batteryincluded\BatteryincludedBundle\Collection\CollectionRegistry;
 use Batteryincluded\BatteryincludedBundle\Document\DocumentUrlGenerator;
+use Batteryincluded\BatteryincludedBundle\Exception\ApiException;
 use Batteryincluded\BatteryincludedBundle\Http\SearchStructValueResolver;
 use BatteryIncludedSdk\Highlights\HighlightsService;
+use BatteryIncludedSdk\Pdp\PdpService;
+use BatteryIncludedSdk\Pdp\PdpStruct;
 use BatteryIncludedSdk\Recommendations\RecommendationsService;
 use BatteryIncludedSdk\Shop\BrowseSearchStruct;
 use BatteryIncludedSdk\Shop\BrowseService;
@@ -82,7 +85,7 @@ class BatteryIncludedRuntime implements RuntimeExtensionInterface
     public function recommendations(string $id, ?string $kind = 'related', array $options = []): array
     {
         $this->assertOptions($options, ['collection', 'limit', 'locale', 'availability']);
-        [$type, $identifier] = preg_match('/^([A-Z0-9_]+)-(.+)$/', $id, $matches) === 1 ? [$matches[1], $matches[2]] : ['PRODUCT', $id];
+        [$type, $identifier] = $this->splitId($id);
 
         return $this->call('recommendations', function () use ($type, $identifier, $kind, $options) {
             $recommendations = $this->collections->get($this->collection($options), RecommendationsService::class)
@@ -94,6 +97,57 @@ class BatteryIncludedRuntime implements RuntimeExtensionInterface
 
             return $kind === null ? $recommendations : ($recommendations[$kind] ?? []);
         }, []);
+    }
+
+    /**
+     * Everything a product detail page needs with one request, e.g. `bi_pdp('PRODUCT-1', {include: ['variants']})`:
+     * the document, the AI texts (`catcher`, `pick`), the `variants` of the product group and the `recommendations`
+     * (`related`, `also`, `together`).
+     *
+     * Options: include (`variants`, `recommendations`, both by default, `[]` for the document and the AI texts only),
+     * filters (apply to the variants as well), locale, availability, collection.
+     *
+     * @param string               $id      document id (`PRODUCT-1`) or the identifier of a product (`1`)
+     * @param array<string, mixed> $options
+     *
+     * @return array{found: bool, document: array<string, mixed>, catcher: string|null, pick: array{name: string, category: string|null}|null, variants: array<mixed>, recommendations: array{related: array<mixed>, also: array<mixed>, together: array<mixed>}}
+     */
+    public function pdp(string $id, array $options = []): array
+    {
+        $this->assertOptions($options, ['include', 'filters', 'locale', 'availability', 'collection']);
+        [$type, $identifier] = $this->splitId($id);
+
+        $struct = new PdpStruct($identifier, $type);
+        $struct->setLocale($this->locale($options));
+        $struct->setAvailability($this->availability($options));
+        if (isset($options['include'])) {
+            $struct->setInclude(array_values(array_map('strval', (array) $options['include'])));
+        }
+        foreach ((array) ($options['filters'] ?? []) as $field => $values) {
+            foreach ((array) $values as $value) {
+                $struct->addFilter((string) $field, (string) $value);
+            }
+        }
+
+        $empty = ['found' => false, 'document' => [], 'catcher' => null, 'pick' => null, 'variants' => [], 'recommendations' => ['related' => [], 'also' => [], 'together' => []]];
+
+        return $this->call('pdp', function () use ($struct, $options, $empty) {
+            $response = $this->collections->get($this->collection($options), PdpService::class)->load($struct);
+            // an unknown id is no error, the template decides what to show
+            if ($response->getStatusCode() === 404) {
+                return $empty;
+            }
+            ApiException::assertSuccessful($response, 'Loading ' . $struct->getDocumentId());
+
+            return [
+                'found' => $response->getDocument() !== [],
+                'document' => $response->getDocument(),
+                'catcher' => $response->getCatcher(),
+                'pick' => $response->getPick(),
+                'variants' => $response->getVariants(),
+                'recommendations' => $response->getRecommendations(),
+            ];
+        }, $empty);
     }
 
     /**
@@ -118,6 +172,14 @@ class BatteryIncludedRuntime implements RuntimeExtensionInterface
     public function documentUrl(array $document): ?string
     {
         return $this->urlGenerator->generateForDocument($document);
+    }
+
+    /**
+     * @return array{string, string} type and identifier of `PRODUCT-1`, an identifier without type is a product
+     */
+    private function splitId(string $id): array
+    {
+        return preg_match('/^([A-Z0-9_]+)-(.+)$/', $id, $matches) === 1 ? [$matches[1], $matches[2]] : ['PRODUCT', $id];
     }
 
     /**

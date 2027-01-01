@@ -12,8 +12,11 @@ nav_order: 2
 ## Installation
 
 ```bash
-composer require batteryincluded/batteryincluded-bundle
+composer require "batteryincluded/batteryincluded-bundle:^1.0@RC" "batteryincluded/batteryincluded-php-sdk:^1.0@RC"
 ```
+
+Version 1.0 of the bundle and the SDK are release candidates. Composer ignores the stability of indirect
+dependencies, so the SDK is named as well, unless the `minimum-stability` of your project is `RC` or lower.
 
 The Flex recipe enables the bundle and adds:
 

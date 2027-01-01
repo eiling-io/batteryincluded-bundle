@@ -34,6 +34,7 @@ batteryincluded:
         timeout: 10                    # seconds, searches, suggestions and recommendations with curl, 0 for no limit
         connect_timeout: 5             # seconds, 0 for no limit
     in_memory_api: false               # replaces the api in tests, see Testing your application
+    forward_user_agent: true           # sends the User-Agent of the visitor with the api calls, see below
 
     cache:
         enabled: false
@@ -44,6 +45,14 @@ batteryincluded:
     logging:
         enabled: true
         slow_threshold: 1000           # ms, 0 disables the warning
+
+    portal:                            # experimental, see Portal API
+        enabled: false
+        email: '%env(BATTERYINCLUDED_PORTAL_EMAIL)%'
+        password: '%env(BATTERYINCLUDED_PORTAL_PASSWORD)%'
+        base_url: 'https://api.batteryincluded.io/portal/v1/'
+        write_timeout: 120             # seconds
+        token_cache: cache.app         # null logs in once per process
 
     export:
         batch_size: 500                # documents per request of bi:export, bi:sync and the DocumentSynchronizer
@@ -137,8 +146,24 @@ although the API commits it. `retry_failed` does not repeat these POST calls aft
 ## Cache
 
 With `cache.enabled` successful GET responses of the listed endpoints are stored in the pool for `ttl` seconds. The
-key contains the url and the headers, collections with different API keys never share an entry. Searches and
-suggestions are never cached unless you add their endpoint. Cached calls are marked in the [profiler](profiler).
+key contains the url and the API key, collections with different API keys never share an entry, visitors with
+different browsers do. Searches, suggestions and the [product detail page](search#product-detail-page) are never
+cached unless you add their endpoint. Cached calls are marked in the [profiler](profiler).
+
+## User agent
+
+BatteryIncluded evaluates the `User-Agent` of the visitor in its analytics. In a web request the bundle sends the one
+of the main request, taken from the request stack, so it is correct in long running processes (FrankenPHP, RoadRunner,
+Swoole) as well. Commands, Messenger workers and requests without a user agent send the SDK and PHP version, which is
+always sent in the header `X-BI-SDK`.
+
+```yaml
+batteryincluded:
+    forward_user_agent: false   # always send the SDK and PHP version
+```
+
+{: .note }
+The bundle sets the header of every call, `ApiClient::setUserAgent()` has no effect on the clients of the bundle.
 
 ## Logging
 
@@ -166,7 +191,8 @@ monolog:
 Every request passes these clients, each one is optional except the transport:
 
 ```
-SDK service → ApiClient → TraceableHttpClient (profiler, stopwatch)
+SDK service → ApiClient → UserAgentHttpClient (forward_user_agent)
+                        → TraceableHttpClient (profiler, stopwatch)
                         → CachingHttpClient   (cache.enabled)
                         → LoggingHttpClient   (logging.enabled)
                         → curl or SymfonyHttpClient (http_client)
