@@ -23,13 +23,13 @@ php -S 127.0.0.1:8000 -t tests/Application/public
 | Path | Content |
 |---|---|
 | `src/BatteryincludedBundle.php` | Configuration tree, loads `config/services*.yaml` and registers the http client chain plus one `ApiClient` and the sdk services per collection |
-| `src/Client/` | Http client chain: `TraceableHttpClient` (profiler, stopwatch) → `CachingHttpClient` → `LoggingHttpClient` → curl or `SymfonyHttpClient` |
+| `src/Client/` | Http client chain: `UserAgentHttpClient` → `TraceableHttpClient` (profiler, stopwatch) → `CachingHttpClient` → `LoggingHttpClient` → curl or `SymfonyHttpClient`; `PortalAuthHttpClient` (login and token of the portal api) |
 | `src/Collection/CollectionRegistry.php` | Configured collections, their sdk services and data providers |
 | `src/Commands/` | `bi:export`, `bi:sync`, `bi:delete`, `bi:status`, `bi:search`, `bi:diff` |
 | `src/Sync/` | `DocumentSynchronizer` (single documents), `DocumentChangeQueue` (sent at the end of a request), `SyncResult`, `ExportReport`, `CollectionComparator` and `DiffResult` (`bi:diff`) |
 | `src/Suggest/`, `config/routes/suggest.yaml`, `assets/` | `Suggester` (grouped suggestions), json endpoint and the Stimulus controller (`assets/dist`, no build step) |
 | `src/Document/` | Type, id and payload of api documents, `DocumentUrlResolverInterface` |
-| `src/Twig/` | `bi_search()`, `bi_recommendations()`, `bi_highlights()`, `bi_document_url()`, `\|bi_highlight` |
+| `src/Twig/` | `bi_search()`, `bi_pdp()`, `bi_recommendations()`, `bi_highlights()`, `bi_document_url()`, `\|bi_highlight` |
 | `src/Scheduler/` | Schedule `batteryincluded` and the `ExportMessage` handler |
 | `src/Test/` | `InMemoryApi` and `BatteryIncludedAssertionsTrait` for the tests of applications, part of the public api |
 | `src/Doctrine/` | `#[BatteryIncludedDocument]` and the listener, registered with the DoctrineBundle |
@@ -44,7 +44,7 @@ php -S 127.0.0.1:8000 -t tests/Application/public
 | `tests/Application/` | Symfony application to try the bundle |
 | `recipe/` | Symfony Flex recipe in the layout of symfony/recipes-contrib, see `recipe/README.md` |
 
-The bundle uses the sdk `dev-main`. Changes which need a new sdk feature belong into the
+The bundle uses the sdk `^1.0@RC`. Changes which need a new sdk feature belong into the
 [sdk repository](https://github.com/eiling-io/batteryincluded-php-sdk) first.
 
 ## Workflow

@@ -6,8 +6,10 @@ namespace Batteryincluded\BatteryincludedBundle;
 
 use Batteryincluded\BatteryincludedBundle\Client\CachingHttpClient;
 use Batteryincluded\BatteryincludedBundle\Client\LoggingHttpClient;
+use Batteryincluded\BatteryincludedBundle\Client\PortalAuthHttpClient;
 use Batteryincluded\BatteryincludedBundle\Client\SymfonyHttpClient;
 use Batteryincluded\BatteryincludedBundle\Client\TraceableHttpClient;
+use Batteryincluded\BatteryincludedBundle\Client\UserAgentHttpClient;
 use Batteryincluded\BatteryincludedBundle\Collection\CollectionRegistry;
 use Batteryincluded\BatteryincludedBundle\Doctrine\DocumentChangeListener;
 use Batteryincluded\BatteryincludedBundle\Http\RequestAvailabilityResolver;
@@ -21,6 +23,15 @@ use BatteryIncludedSdk\CartRecommendations\CartRecommendationsService;
 use BatteryIncludedSdk\Client\ApiClient;
 use BatteryIncludedSdk\Client\CurlHttpClient;
 use BatteryIncludedSdk\Highlights\HighlightsService;
+use BatteryIncludedSdk\Pdp\PdpService;
+use BatteryIncludedSdk\Portal\ApiKeyService;
+use BatteryIncludedSdk\Portal\ConfigService;
+use BatteryIncludedSdk\Portal\CustomerService;
+use BatteryIncludedSdk\Portal\ExtensionService;
+use BatteryIncludedSdk\Portal\OverruleService;
+use BatteryIncludedSdk\Portal\PortalClient;
+use BatteryIncludedSdk\Portal\SchemaService;
+use BatteryIncludedSdk\Portal\SynonymService;
 use BatteryIncludedSdk\Presets\PresetsService;
 use BatteryIncludedSdk\Recommendations\RecommendationsService;
 use BatteryIncludedSdk\Service\SyncService;
@@ -48,6 +59,8 @@ class BatteryincludedBundle extends AbstractBundle
 
     public const DEFAULT_BASE_URL = 'https://api.batteryincluded.io/api/v1/collections/';
 
+    private const PORTAL_HTTP_CLIENT = 'batteryincluded.portal.http_client';
+
     /**
      * Services of the sdk which talk to one collection, they are registered once per configured collection.
      */
@@ -60,6 +73,20 @@ class BatteryincludedBundle extends AbstractBundle
         RecommendationsService::class,
         CartRecommendationsService::class,
         SimilarSearchService::class,
+        PdpService::class,
+    ];
+
+    /**
+     * Services of the portal api, registered once per configured collection with `batteryincluded.portal`.
+     */
+    private const PORTAL_SERVICES = [
+        SchemaService::class,
+        ConfigService::class,
+        SynonymService::class,
+        ExtensionService::class,
+        OverruleService::class,
+        ApiKeyService::class,
+        CustomerService::class,
     ];
 
     public function configure(DefinitionConfigurator $definition): void
@@ -108,6 +135,10 @@ class BatteryincludedBundle extends AbstractBundle
                     ->info('Service id of a Symfony http client (e.g. "http_client" or a scoped client with retries), null uses curl')
                     ->defaultNull()
                 ->end()
+                ->booleanNode('forward_user_agent')
+                    ->info('Sends the User-Agent of the visitor with the api calls of a request, BatteryIncluded evaluates it in its analytics. false always sends the SDK and PHP version.')
+                    ->defaultTrue()
+                ->end()
                 ->booleanNode('in_memory_api')
                     ->info('Replaces the api with the InMemoryApi, for the tests of your application (when@test), see BatteryIncludedAssertionsTrait')
                     ->defaultFalse()
@@ -135,6 +166,28 @@ class BatteryincludedBundle extends AbstractBundle
                             ->info('Endpoints (path after the collection) which are cached')
                             ->scalarPrototype()->end()
                             ->defaultValue(['/documents/presets', '/documents/highlights', '/documents/recommendations'])
+                        ->end()
+                    ->end()
+                ->end()
+                ->arrayNode('portal')
+                    ->info('Experimental: portal api (schema, filters, synonyms, redirects, ...) with the login of a portal user. Registers the PortalClient and the services of BatteryIncludedSdk\\Portal per collection.')
+                    ->canBeEnabled()
+                    ->children()
+                        ->scalarNode('email')->defaultValue('%env(resolve:BATTERYINCLUDED_PORTAL_EMAIL)%')->cannotBeEmpty()->end()
+                        ->scalarNode('password')->defaultValue('%env(resolve:BATTERYINCLUDED_PORTAL_PASSWORD)%')->cannotBeEmpty()->end()
+                        ->scalarNode('base_url')
+                            ->defaultValue(PortalClient::BASE_URL)
+                            ->cannotBeEmpty()
+                            ->validate()->ifTrue($isInvalidUrl)->thenInvalid('The base url %s has to be an absolute url ending with "/".')->end()
+                        ->end()
+                        ->floatNode('write_timeout')
+                            ->info('Seconds for a change. A schema update indexes all documents again and can take more than a minute.')
+                            ->defaultValue(120)
+                            ->min(1)
+                        ->end()
+                        ->scalarNode('token_cache')
+                            ->info('Cache pool which keeps the token of the portal user (valid for 8 hours), null logs in once per process')
+                            ->defaultValue('cache.app')
                         ->end()
                     ->end()
                 ->end()
@@ -261,6 +314,7 @@ class BatteryincludedBundle extends AbstractBundle
         }
 
         $this->registerHttpClient($config, $builder);
+        $this->registerPortalHttpClient($config, $builder);
         $this->registerCollections($config, $builder);
 
         $builder->getDefinition(RequestAvailabilityResolver::class)
@@ -321,7 +375,8 @@ class BatteryincludedBundle extends AbstractBundle
     }
 
     /**
-     * TraceableHttpClient (profiler) → CachingHttpClient → LoggingHttpClient → curl, Symfony http client or InMemoryApi.
+     * UserAgentHttpClient → TraceableHttpClient (profiler) → CachingHttpClient → LoggingHttpClient → curl, Symfony http
+     * client or InMemoryApi.
      *
      * @param array<string, mixed> $config
      */
@@ -344,13 +399,7 @@ class BatteryincludedBundle extends AbstractBundle
         };
         $client = $transport;
 
-        if ($config['logging']['enabled']) {
-            $client = (new Definition(LoggingHttpClient::class))
-                ->setArgument('$httpClient', $client)
-                ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
-                ->setArgument('$slowThreshold', $config['logging']['slow_threshold'])
-                ->addTag('monolog.logger', ['channel' => 'batteryincluded']);
-        }
+        $client = $this->withLogging($config, $client);
 
         if ($config['cache']['enabled']) {
             $client = (new Definition(CachingHttpClient::class))
@@ -364,10 +413,70 @@ class BatteryincludedBundle extends AbstractBundle
             ->setArgument('$httpClient', $client)
             ->setArgument('$stopwatch', new Reference('debug.stopwatch', ContainerInterface::IGNORE_ON_INVALID_REFERENCE))
             ->addTag('kernel.reset', ['method' => 'reset']);
+
+        // in front of the profiler, which shows the user agent that is sent
+        $builder->register(UserAgentHttpClient::class, UserAgentHttpClient::class)
+            ->setArgument('$httpClient', new Reference(TraceableHttpClient::class))
+            ->setArgument('$requestStack', new Reference('request_stack', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$forward', $config['forward_user_agent']);
     }
 
     /**
-     * One ApiClient plus the sdk services per collection. The default collection uses the class names as service ids,
+     * Http client of the portal api: PortalAuthHttpClient (login and token) → LoggingHttpClient → curl or Symfony http
+     * client. It is not traced by the profiler, the calls carry the password and the token of the portal user. The
+     * InMemoryApi is used without a login.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function registerPortalHttpClient(array $config, ContainerBuilder $builder): void
+    {
+        if (!$config['portal']['enabled']) {
+            return;
+        }
+
+        if ($config['in_memory_api']) {
+            $builder->setAlias(self::PORTAL_HTTP_CLIENT, InMemoryApi::class);
+
+            return;
+        }
+
+        $transport = $config['http_client'] === null
+            ? (new Definition(CurlHttpClient::class))
+                ->setArgument('$readTimeout', $config['curl']['timeout'])
+                ->setArgument('$connectTimeout', $config['curl']['connect_timeout'])
+                ->setArgument('$writeTimeout', $config['portal']['write_timeout'])
+            : (new Definition(SymfonyHttpClient::class))
+                ->setArgument('$httpClient', new Reference($config['http_client']))
+                ->setArgument('$writeTimeout', $config['portal']['write_timeout']);
+
+        $builder->register(self::PORTAL_HTTP_CLIENT, PortalAuthHttpClient::class)
+            ->setArgument('$httpClient', $this->withLogging($config, $transport))
+            ->setArgument('$baseUrl', $config['portal']['base_url'])
+            ->setArgument('$email', $config['portal']['email'])
+            ->setArgument('$password', $config['portal']['password'])
+            ->setArgument('$cache', $config['portal']['token_cache'] === null ? null : new Reference($config['portal']['token_cache']))
+            ->addTag('kernel.reset', ['method' => 'reset']);
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function withLogging(array $config, Reference|Definition $client): Reference|Definition
+    {
+        if (!$config['logging']['enabled']) {
+            return $client;
+        }
+
+        return (new Definition(LoggingHttpClient::class))
+            ->setArgument('$httpClient', $client)
+            ->setArgument('$logger', new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE))
+            ->setArgument('$slowThreshold', $config['logging']['slow_threshold'])
+            ->addTag('monolog.logger', ['channel' => 'batteryincluded']);
+    }
+
+    /**
+     * One ApiClient plus the sdk services per collection, with `batteryincluded.portal` a PortalClient and the
+     * services of the portal api as well. The default collection uses the class names as service ids,
      * further collections are available as `<name>BrowseService` etc. for autowiring and in the CollectionRegistry.
      *
      * @param array<string, mixed> $config
@@ -386,7 +495,7 @@ class BatteryincludedBundle extends AbstractBundle
             $isDefault = $name === self::DEFAULT_COLLECTION;
             $apiClientId = $isDefault ? ApiClient::class : 'batteryincluded.collection.' . $name . '.api_client';
             $builder->register($apiClientId, ApiClient::class)
-                ->setArgument('$httpClient', new Reference(TraceableHttpClient::class))
+                ->setArgument('$httpClient', new Reference(UserAgentHttpClient::class))
                 ->setArgument('$baseUrl', $collection['base_url'])
                 ->setArgument('$collection', $collection['collection'])
                 ->setArgument('$apiKey', $collection['api_key']);
@@ -401,6 +510,28 @@ class BatteryincludedBundle extends AbstractBundle
                     $builder->registerAliasForArgument($serviceId, $class, $name . $shortName);
                 }
                 $locator[$name . '|' . $class] = new Reference($serviceId);
+            }
+
+            if ($config['portal']['enabled']) {
+                $portalClientId = $isDefault ? PortalClient::class : 'batteryincluded.collection.' . $name . '.portal_client';
+                $builder->register($portalClientId, PortalClient::class)
+                    ->setArgument('$httpClient', new Reference(self::PORTAL_HTTP_CLIENT))
+                    ->setArgument('$collection', $collection['collection'])
+                    ->setArgument('$baseUrl', $config['portal']['base_url']);
+                if (!$isDefault) {
+                    $builder->registerAliasForArgument($portalClientId, PortalClient::class, $name . 'PortalClient');
+                }
+
+                $locator[$name . '|' . PortalClient::class] = new Reference($portalClientId);
+                foreach (self::PORTAL_SERVICES as $class) {
+                    $shortName = mb_substr($class, (int) mb_strrpos($class, '\\') + 1);
+                    $serviceId = $isDefault ? $class : 'batteryincluded.collection.' . $name . '.portal.' . lcfirst($shortName);
+                    $builder->register($serviceId, $class)->setArgument('$portalClient', new Reference($portalClientId));
+                    if (!$isDefault) {
+                        $builder->registerAliasForArgument($serviceId, $class, $name . $shortName);
+                    }
+                    $locator[$name . '|' . $class] = new Reference($serviceId);
+                }
             }
 
             $collectionConfig[$name] = ['baseUrl' => $collection['base_url'], 'collection' => $collection['collection'], 'apiKey' => $collection['api_key']];

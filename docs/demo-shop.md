@@ -9,6 +9,10 @@ The demo shop of the SDK is part of the bundle: search with suggestions while ty
 extensions (teasers, promotions, redirects, promotion codes), language and country switch and a detail page with the
 source of every field (default value, translation, availability).
 
+The detail page is loaded with one request of the [product detail page endpoint](search#product-detail-page) and shows
+the AI texts, the variants of the product group and the recommendations, if the collection has some. The labels of the
+properties come from the facets of a second, small search, the endpoint of the detail page has no labels.
+
 It needs the TwigBundle. Import the routes to enable it:
 
 ```yaml

@@ -9,6 +9,7 @@ use Batteryincluded\BatteryincludedBundle\Provider\DataProviderInterface;
 use BatteryIncludedSdk\Client\ApiClient;
 use BatteryIncludedSdk\Client\HttpClientInterface;
 use BatteryIncludedSdk\Highlights\HighlightsService;
+use BatteryIncludedSdk\Pdp\PdpService;
 use BatteryIncludedSdk\Recommendations\RecommendationsService;
 use BatteryIncludedSdk\Service\SyncService;
 use BatteryIncludedSdk\Shop\BrowseService;
@@ -39,6 +40,7 @@ final class Collections
             $factories[$name . '|' . SuggestService::class] = static fn () => new SuggestService($apiClient());
             $factories[$name . '|' . RecommendationsService::class] = static fn () => new RecommendationsService($apiClient());
             $factories[$name . '|' . HighlightsService::class] = static fn () => new HighlightsService($apiClient());
+            $factories[$name . '|' . PdpService::class] = static fn () => new PdpService($apiClient());
         }
 
         return new CollectionRegistry(new ServiceLocator($factories), $configs, $providers);

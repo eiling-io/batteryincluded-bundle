@@ -8,6 +8,8 @@ use Batteryincluded\BatteryincludedBundle\Test\InMemoryApi;
 use BatteryIncludedSdk\Client\ApiClient;
 use BatteryIncludedSdk\Dto\BlogBaseDto;
 use BatteryIncludedSdk\Dto\ProductBaseDto;
+use BatteryIncludedSdk\Pdp\PdpService;
+use BatteryIncludedSdk\Pdp\PdpStruct;
 use BatteryIncludedSdk\Service\SyncService;
 use BatteryIncludedSdk\Shop\BrowseSearchStruct;
 use BatteryIncludedSdk\Shop\BrowseService;
@@ -109,6 +111,21 @@ class InMemoryApiTest extends TestCase
 
         $this->api->reset();
         self::assertSame([], $this->api->getRequests());
+    }
+
+    public function testPdpDeliversTheDocument(): void
+    {
+        $this->api->addDocuments('customer.test', [self::product('1', 'Laptop')]);
+        $service = new PdpService($this->apiClient);
+
+        $response = $service->load(new PdpStruct('1'));
+        self::assertSame('Laptop', $response->getDocument()['_PRODUCT']['name']);
+        self::assertNull($response->getCatcher());
+        self::assertSame([], $response->getVariants());
+        self::assertArrayHasKey('recommendations', $response->getBody());
+
+        self::assertArrayNotHasKey('recommendations', $service->load((new PdpStruct('1'))->setInclude([]))->getBody());
+        self::assertSame(404, $service->load(new PdpStruct('2'))->getStatusCode());
     }
 
     public function testUnknownEndpoint(): void

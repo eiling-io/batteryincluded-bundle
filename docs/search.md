@@ -98,6 +98,44 @@ public function onRequest(RequestEvent $event): void
 
 Outside of controllers `RequestAvailabilityResolver::resolve($request)` returns the scope.
 
+## Product detail page
+
+`PdpService` of the SDK loads everything a product detail page needs with one request: the document, the AI texts,
+the variants of the product group and the recommendations. It is registered for every collection
+(`PdpService $chPdpService`):
+
+```php
+use Batteryincluded\BatteryincludedBundle\Http\RequestAvailabilityResolver;
+use BatteryIncludedSdk\Pdp\PdpService;
+use BatteryIncludedSdk\Pdp\PdpStruct;
+
+#[Route('/product/{id}')]
+public function product(string $id, Request $request, PdpService $pdpService, RequestAvailabilityResolver $availability): Response
+{
+    $struct = (new PdpStruct($id))                      // identifier of the product, PRODUCT- is added
+        ->setLocale($request->getLocale())
+        ->setAvailability($availability->resolve($request))
+        ->setInclude([PdpStruct::INCLUDE_VARIANTS]);    // recommendations later, they take most of the time
+
+    $pdp = $pdpService->load($struct);
+    if ($pdp->getDocument() === []) {
+        throw $this->createNotFoundException();         // unknown id, status 404 of the api
+    }
+
+    return $this->render('product.html.twig', [
+        'product' => $pdp->getDocument()['_PRODUCT'],
+        'catcher' => $pdp->getCatcher(),                // AI generated selling phrase or null
+        'pick' => $pdp->getPick(),                      // ['name' => 'bestseller', 'category' => ...] or null
+        'variants' => $pdp->getVariants(),
+    ]);
+}
+```
+
+In templates [`bi_pdp()`](frontend#twig-functions) does the same. BatteryIncluded generates the AI texts per
+collection, ask BatteryIncluded to activate them, until then `getCatcher()` and `getPick()` return `null`. The
+response is not cached by default, it contains prices and stock. See the
+[documentation of the SDK](https://sdk.batteryincluded.eiling.io/product-detail-page.html) for all options.
+
 ## Several collections
 
 Inject the service of another [collection](configuration#several-collections) by its argument name, the struct stays

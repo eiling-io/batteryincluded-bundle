@@ -31,7 +31,9 @@ answers the endpoints of the SDK:
 | Update | Merges the fields into existing documents |
 | Delete | Removes the ids, answers `num_deleted` |
 | Browse, suggest | Finds documents by query (case-insensitive substring of the document) and exact filters, e.g. `type`, `id`, `_PRODUCT.brand` |
+| Product detail page | The document of the id, status 404 if it is unknown. No AI texts, variants and recommendations |
 | Recommendations, highlights, presets | Empty answers |
+| [Portal API](portal-api#tests) | Status 404, queue the responses |
 
 It is no replacement of the API: there is no relevance, no facets, no ranges and the gateway does not resolve
 translations. Logging, cache and profiler work as usual, only the transport is replaced.

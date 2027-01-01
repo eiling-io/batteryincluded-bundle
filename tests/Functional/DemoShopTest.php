@@ -34,6 +34,40 @@ class DemoShopTest extends FunctionalTestCase
         self::assertStringNotContainsString('Farbe', $content);
     }
 
+    public function testRendersAProductWithOneRequestOfThePdpEndpoint(): void
+    {
+        $content = (string) $this->request('/demo/detail/PRODUCT-1?lang=en&country=ch')->getContent();
+
+        self::assertStringContainsString('<h1 class="h3 mt-1">Laptop</h1>', $content);
+        self::assertStringContainsString('<p class="lead">Light enough for every bag</p>', $content);
+        self::assertStringContainsString('bestseller', $content);
+        // variants link to their detail page, the requested one is marked
+        self::assertStringContainsString('aria-current="true">16 GB</span>', $content);
+        self::assertMatchesRegularExpression('#href="/demo/detail/PRODUCT-2[^"]*">32 GB</a>#', $content);
+        // recommendations are translated, empty groups are hidden
+        self::assertStringContainsString('Frequently bought together', $content);
+        self::assertStringContainsString('Laptop sleeve', $content);
+        self::assertStringNotContainsString('Related products', $content);
+        // the labels of the properties are delivered by the facets of a search
+        self::assertStringContainsString('Colour', $content);
+
+        self::assertStringContainsString('/documents/pdp?', MockApi::$requests[0]['url']);
+        parse_str((string) parse_url(MockApi::$requests[0]['url'], PHP_URL_QUERY), $query);
+        self::assertSame('PRODUCT-1', $query['id']);
+        self::assertSame(['locale' => 'en', 'availability' => 'ch'], $query['v']);
+        self::assertCount(2, MockApi::$requests);
+        self::assertStringContainsString('/documents/browse?', MockApi::$requests[1]['url']);
+    }
+
+    public function testRendersTheNotFoundPage(): void
+    {
+        $response = $this->request('/demo/detail/PRODUCT-404?lang=en');
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('Entry not found', (string) $response->getContent());
+        self::assertCount(1, MockApi::$requests);
+    }
+
     public function testRendersAContentPage(): void
     {
         $content = (string) $this->request('/demo/detail/CONTENT-4')->getContent();

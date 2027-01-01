@@ -1,6 +1,7 @@
 {
     "name": "batteryincluded/batteryincluded-bundle",
     "type": "symfony-bundle",
+    "license": "MIT",
     "description": "Symfony integration of the BatteryIncluded PHP SDK: export, sync, search, suggestions, Twig, Doctrine, Messenger and the web profiler",
     "keywords": [
         "batteryincluded",
@@ -23,8 +24,6 @@
             "email": "teiling88@gmail.com"
         }
     ],
-    "minimum-stability": "dev",
-    "prefer-stable": true,
     "require": {
         "php": ">=8.2",
         "symfony/dependency-injection": "^7.0 | ^8.0",
@@ -32,7 +31,7 @@
         "symfony/yaml": "^7.0 | ^8.0",
         "symfony/config": "^7.0 | ^8.0",
         "symfony/http-kernel": "^7.0 | ^8.0",
-        "batteryincluded/batteryincluded-php-sdk": "dev-main",
+        "batteryincluded/batteryincluded-php-sdk": "^1.0@RC",
         "ext-curl": "*",
         "symfony/routing": "^7.0 | ^8.0",
         "symfony/http-foundation": "^7.0 | ^8.0",
@@ -68,7 +67,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "0.1.x-dev"
+            "dev-main": "1.0.x-dev"
         }
     }
 }

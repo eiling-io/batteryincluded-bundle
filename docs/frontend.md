@@ -195,6 +195,14 @@ Available as soon as the TwigBundle is enabled. Locale and availability default 
     …
 {% endfor %}
 
+{# product detail page: document, AI texts, variants and recommendations with one request #}
+{% set pdp = bi_pdp('PRODUCT-' ~ product.id) %}
+{% if pdp.catcher %}<p class="lead">{{ pdp.catcher }}</p>{% endif %}
+{% for variant in pdp.variants %}
+    <a href="{{ bi_document_url(variant.document) }}" {{ variant.active ? 'aria-current="true"' }}>{{ variant.label }}</a>
+{% endfor %}
+{% for entry in pdp.recommendations.together %}{{ entry.document._PRODUCT.name }}{% endfor %}
+
 {# searches maintained in the backend #}
 {% for search in bi_highlights().searches %}…{% endfor %}
 
@@ -207,6 +215,7 @@ Available as soon as the TwigBundle is enabled. Locale and availability default 
 |---|---|
 | `bi_search(query = '', options = {})` | Documents of the hits, translations and availability merged |
 | `bi_recommendations(id, kind = 'related', options = {})` | Recommendations of `related`, `also` or `together`, `null` returns all three, translations and availability merged |
+| `bi_pdp(id, options = {})` | `{found, document, catcher, pick, variants, recommendations}` of the [product detail page](search#product-detail-page), translations and availability merged |
 | `bi_highlights(options = {})` | `{searches, querySuggestions}` in the locale |
 | `bi_document_url(document)` | Url by the [DocumentUrlResolverInterface](#2-link-the-documents) services |
 | `\|bi_highlight` (filter) | Escaped value with the `<mark>` tags kept |
@@ -222,6 +231,16 @@ Available as soon as the TwigBundle is enabled. Locale and availability default 
 
 `bi_recommendations` takes the document id (`PRODUCT-1`) or the identifier of a product (`1`), further options are
 `limit`, `locale`, `availability` and `collection`.
+
+`bi_pdp` takes the id like `bi_recommendations`. `variants` holds `{id, active, label, document}` per variant,
+`recommendations` the groups `related`, `also` and `together` with `{document, score}` per entry, `pick` is
+`{name, category}` or `null`. An unknown id returns `found: false` and empty values.
+
+| Option of `bi_pdp` | Content |
+|---|---|
+| `include` | `['variants', 'recommendations']` (default), `[]` for the document and the AI texts only. The recommendations take most of the response time |
+| `filters` | Like `bi_search`, they apply to the variants as well, e.g. the variants of one store |
+| `locale`, `availability`, `collection` | Like `bi_search` |
 
 {: .note }
 A failed API call must not break the page: the functions log the error to the `batteryincluded` channel and return an
